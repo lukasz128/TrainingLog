@@ -6,7 +6,9 @@
       (click)="showPreviousTrainings()"
       (keydown)="showPreviousTrainings()"
     >
-      <div>{{ selectedPreviousTraining()?.name ?? '-' }}</div>
+      <div>
+        {{ selectedPreviousTraining()?.name ?? '-' }}
+      </div>
       <div
         class="previous_training_information__header-icon"
         aria-hidden="true"
@@ -31,7 +33,7 @@
         [ariaLabel]="'Series ' + (index + 1)"
       />
       <span class="previous_training_information__content">
-        {{ selectedPreviousTraining()?.value?.[0]?.value ?? '-' }}
+        {{ selectedPreviousTraining()?.value?.[index]?.value ?? '-' }}
       </span>
       <strength-set-input
         class="exercise-sheet__input"

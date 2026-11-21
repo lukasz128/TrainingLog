@@ -39,13 +39,14 @@
 
   &__content {
     color: var(--color-white-400);
+    font-size: 0.8rem;
   }
 }
 
 .exercise-sheet__row {
   position: relative;
   display: grid;
-  grid-template-columns: 52px 55px 95px 60px 45px;
+  grid-template-columns: 52px 60px 80px 67px 45px;
   align-items: center;
   gap: 16px;
   padding-left: 18px;
@@ -116,7 +117,7 @@
   border: 0;
   background: transparent;
   color: #fff;
-  font-size: 20px;
+  font-size: 1rem;
   font-weight: 600;
   line-height: 1;
 }
@@ -150,7 +151,7 @@
   margin-top: auto;
   margin-bottom: 0;
   min-height: 48px;
-  font-size: 24px;
+  font-size: 1rem;
 
   position: sticky;
   bottom: 0;

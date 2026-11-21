@@ -19,6 +19,13 @@ export interface ExerciseSet {
   reps: string;
 }
 
+interface PreviousTraining {
+  name: string;
+  value: {
+    value: string;
+  }[];
+}
+
 @Component({
   selector: 'strength-exercise-sheet',
   imports: [
@@ -36,18 +43,16 @@ export interface ExerciseSet {
 export class ExerciseSheetComponent {
   private readonly actionSheet = inject(ActionSheetService);
 
-  protected readonly previousTrainings = signal<
-    { name: string; value: { value: string }[] }[]
-  >([
-    { name: '26.08', value: [{ value: '50kg' }] },
-    { name: '20.08', value: [{ value: '45kg' }] },
-    { name: '06.08', value: [{ value: '40kg' }] },
+  protected readonly previousTrainings = signal<PreviousTraining[]>([
+    { name: '26.08', value: [{ value: '50kgx6' }] },
+    { name: '20.08', value: [{ value: '45kgx6' }] },
+    { name: '06.08', value: [{ value: '40kgx12' }] },
+    { name: '28.07', value: [{ value: '100kgx6' }, { value: '100kgx5' }] },
   ]);
 
-  protected readonly selectedPreviousTraining = signal<{
-    name: string;
-    value: { value: string }[];
-  } | null>(this.previousTrainings()[0] || null);
+  protected readonly selectedPreviousTraining = signal<PreviousTraining | null>(
+    this.previousTrainings()[0] || null,
+  );
 
   readonly sets = model.required<ExerciseSet[]>();
   readonly closed = output<void>();

@@ -8,6 +8,7 @@
     [routerLink]="item.type === 'link' ? item.href : undefined"
     (click)="onPoint($event, item)"
     uiRipple
+    draggable="false"
   >
     <i [uiIcon]="item.icon"></i>
 
