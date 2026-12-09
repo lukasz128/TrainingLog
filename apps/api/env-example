@@ -1,3 +1,7 @@
+# Copy to apps/api/.env and fill in. Never commit real values.
+# Startup fails with a list of problems if anything below is invalid.
+
+# --- Database ---
 DB_TYPE=
 DB_HOST=
 DB_PORT=
@@ -5,4 +9,28 @@ DB_USERNAME=
 DB_PASSWORD=
 DB_NAME=
 
+# --- Auth (required) ---
+# At least 32 characters. Generate with: openssl rand -base64 48
 JWT_SECRET=
+
+# --- Auth (optional, defaults shown) ---
+# Durations: positive integer + s | m | h | d
+# JWT_ISSUER=traininglog-api
+# JWT_AUDIENCE=traininglog-app
+# JWT_ACCESS_TTL=15m
+# REFRESH_TTL=30d
+# REFRESH_ABSOLUTE_TTL must be >= REFRESH_TTL
+# REFRESH_ABSOLUTE_TTL=90d
+
+# --- Rate limiting (optional, defaults shown) ---
+# THROTTLE_TTL=1m
+# THROTTLE_LIMIT=100
+# THROTTLE_AUTH_* apply to login / register / refresh
+# THROTTLE_AUTH_TTL=1m
+# THROTTLE_AUTH_LIMIT=10
+
+# --- CORS (optional, defaults shown) ---
+# Comma-separated origins, no paths, no trailing slash, no *.
+# Capacitor: iOS = capacitor://localhost, Android = https://localhost.
+# Add http://<your-lan-ip>:3000 when using live reload on a device.
+# CORS_ORIGINS=capacitor://localhost,https://localhost

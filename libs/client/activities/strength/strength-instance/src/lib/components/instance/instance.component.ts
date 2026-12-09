@@ -12,6 +12,7 @@ import {
   StrengthActivityFacadeService,
   StrengthExercise,
 } from 'strength/data-access';
+import { HeaderComponent } from 'strength/ui';
 import { IconButtonComponent } from 'ui/button';
 import { BottomSheetComponent, RippleDirective } from 'ui/common';
 import { IconDirective } from 'ui/icon';
@@ -19,7 +20,6 @@ import { ExerciseItemComponent } from '../exercise-item/exercise-item.component'
 import { ExerciseLinkingComponent } from '../exercise-linking/exercise-linking.component';
 import { ExerciseSheetComponent } from '../exercise-sheet/exercise-sheet.component';
 import { TrainingPanelComponent } from '../training-panel/training-panel.component';
-import { HeaderComponent } from 'strength/ui';
 
 @Component({
   selector: 'strength-instance',

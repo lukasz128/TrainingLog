@@ -11,7 +11,8 @@
     "db:reset:strength": "node apps/api/scripts/seed-strength-mock-data.cjs --reset",
     "start:ios": "npx cap run ios -l",
     "start": "npx nx serve client --port 3000 --host 0.0.0.0",
-    "storybook:ui": "npx nx storybook ui"
+    "storybook:ui": "npx nx storybook ui",
+    "test": "npx nx run-many -t test"
   },
   "devDependencies": {
     "@angular-devkit/build-angular": "~21.0.0",

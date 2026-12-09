@@ -59,17 +59,17 @@
       </button>
     </div>
   }
-</div>
-
-<footer class="exercise-sheet__footer">
   <button
     class="exercise-sheet__add reset-btn"
     type="button"
-    (click)="addSeries()"
+    (click)="scrollDown(); addSeries()"
   >
     <span class="exercise-sheet__add-icon" aria-hidden="true"></span>
     <span>Add series</span>
   </button>
+</div>
+
+<footer class="exercise-sheet__footer">
   <button
     ui-filled-btn
     class="exercise-sheet__close"

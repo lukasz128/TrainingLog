@@ -1,9 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   input,
   output,
+  viewChild,
 } from '@angular/core';
+
+export abstract class BottomSheetToken {
+  abstract getContentElementRef(): ElementRef<HTMLElement> | undefined;
+}
 
 @Component({
   selector: 'ui-bottom-sheet',
@@ -14,8 +20,11 @@ import {
   host: {
     '[class.ui-bottom-sheet--open]': 'open()',
   },
+  providers: [{ provide: BottomSheetToken, useExisting: BottomSheetComponent }],
 })
-export class BottomSheetComponent {
+export class BottomSheetComponent extends BottomSheetToken {
+  private readonly contentView = viewChild<ElementRef<HTMLElement>>('content');
+
   readonly open = input(false);
   readonly title = input<string | null>(null);
   readonly showBackdrop = input(true);
@@ -23,11 +32,15 @@ export class BottomSheetComponent {
 
   readonly closed = output<void>();
 
-  emitClose(): void {
+  override getContentElementRef() {
+    return this.contentView();
+  }
+
+  protected emitClose(): void {
     this.closed.emit();
   }
 
-  handleBackdropClick(): void {
+  protected handleBackdropClick(): void {
     if (this.closeOnBackdrop()) {
       this.emitClose();
     }

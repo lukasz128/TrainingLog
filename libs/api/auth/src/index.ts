@@ -1,3 +1,4 @@
+export * from './lib/auth.config';
 export * from './lib/auth.entity';
 export * from './lib/auth.guard';
 export * from './lib/auth.module';
