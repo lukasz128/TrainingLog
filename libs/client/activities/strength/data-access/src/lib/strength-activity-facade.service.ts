@@ -166,10 +166,10 @@ export class StrengthActivityFacadeService {
 
     const saveRequests = activity.items.map((item) =>
       this.strengthHttpService.saveExerciseSets$(item.id, item.sets).pipe(
-        take(1),
         tap((savedSets) => {
           this.applySavedExerciseSets(item.id, savedSets);
         }),
+        take(1),
       ),
     );
 

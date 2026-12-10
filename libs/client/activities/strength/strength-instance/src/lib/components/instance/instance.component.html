@@ -56,8 +56,7 @@
   >
     @if (selectedExercise; as exercise) {
       <strength-exercise-sheet
-        class="strength-exercise-sheet"
-        [sets]="exercise.sets"
+        [(sets)]="exercise.sets"
         (changed)="updateExerciseDraft(exercise)"
         (closed)="closeExerciseSheet()"
       />

@@ -14,8 +14,7 @@
     "../../libs/api/auth/src/lib/auth.controller.ts",
     "../../libs/api/auth/src/lib/auth.entity.ts",
     "../../libs/api/auth/src/lib/auth.module.ts",
-    "../../libs/api/auth/src/lib/auth.service.ts",
-    "../../libs/api/auth/src/lib/constants.ts"
+    "../../libs/api/auth/src/lib/auth.service.ts"
   ],
   "exclude": [
     "jest.config.ts",

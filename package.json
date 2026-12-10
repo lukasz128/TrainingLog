@@ -11,7 +11,8 @@
     "db:reset:strength": "node apps/api/scripts/seed-strength-mock-data.cjs --reset",
     "start:ios": "npx cap run ios -l",
     "start": "npx nx serve client --port 3000 --host 0.0.0.0",
-    "storybook:ui": "npx nx storybook ui"
+    "storybook:ui": "npx nx storybook ui",
+    "test": "npx nx run-many -t test"
   },
   "devDependencies": {
     "@angular-devkit/build-angular": "~21.0.0",
@@ -88,8 +89,12 @@
     "@nestjs/core": "^11.0.0",
     "@nestjs/jwt": "^11.0.2",
     "@nestjs/platform-express": "^11.0.0",
+    "@nestjs/throttler": "^6.8.0",
     "@nestjs/typeorm": "^11.0.0",
+    "argon2": "^0.45.2",
     "axios": "^1.6.0",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
     "dexie": "^4.2.1",
     "express": "^4.21.2",
     "pg": "^8.17.2",

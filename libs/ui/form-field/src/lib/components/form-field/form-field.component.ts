@@ -47,7 +47,7 @@ let uniqueInputIdCounter = 0;
     class: 'ui-form-field',
     tabindex: '0',
     '[id]': 'id()',
-    '[class.valid]': 'isErrorActive()',
+    '[class.invalid]': 'isErrorActive()',
     '[class.--appearance-fill]': 'appearance() === "fill"',
     '[class.--appearance-outline]': 'appearance() === "outline"',
   },
