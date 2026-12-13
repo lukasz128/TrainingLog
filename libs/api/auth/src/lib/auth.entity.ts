@@ -1,5 +1,5 @@
 import { BeforeInsert, Column, Entity, PrimaryColumn } from 'typeorm';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 
 @Entity()
 export class User {
@@ -9,7 +9,11 @@ export class User {
   @Column({ unique: true })
   email!: string;
 
-  @Column()
+  /**
+   * Argon2id hash (PHC string). Never selected by default, so it can't leak
+   * through a response; load it explicitly with `select` when verifying.
+   */
+  @Column({ select: false })
   password!: string;
 
   @Column({ default: true })
@@ -18,7 +22,7 @@ export class User {
   @BeforeInsert()
   generateUuid() {
     if (!this.id) {
-      this.id = uuidv4();
+      this.id = randomUUID();
     }
   }
 }

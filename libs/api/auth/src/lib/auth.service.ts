@@ -1,40 +1,82 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { QueryFailedError, Repository } from 'typeorm';
 
 import { User } from './auth.entity';
-import { LoginCredentials, RegisterCredentials } from './auth.types';
+import {
+  LoginCredentials,
+  normalizeEmail,
+  RegisterCredentials,
+} from './auth.types';
+import { PasswordHasher } from './password-hasher';
+
+const PG_UNIQUE_VIOLATION = '23505';
+
+export const INVALID_CREDENTIALS_MESSAGE = 'Invalid credentials';
 
 @Injectable()
 export class AuthService {
   constructor(
     @InjectRepository(User)
-    private usersRepository: Repository<User>,
-    private jwtService: JwtService,
+    private readonly usersRepository: Repository<User>,
+    private readonly jwtService: JwtService,
+    private readonly passwordHasher: PasswordHasher,
   ) {}
 
   async login({ email, password }: LoginCredentials) {
-    const findUser = await this.usersRepository.findOne({
-      where: { email, password },
+    const user = await this.usersRepository.findOne({
+      where: { email: normalizeEmail(email) },
+      select: { id: true, email: true, password: true, isActive: true },
     });
-    if (findUser === null)
-      throw new HttpException('NotFound', HttpStatus.NOT_FOUND);
 
-    const payload = { sub: findUser.id, username: findUser.email };
+    if (!user) {
+      await this.passwordHasher.burnVerification(password);
+      throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
+    }
+
+    const valid = await this.passwordHasher.verify(user.password, password);
+    if (!valid || !user.isActive) {
+      throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
+    }
+
+    // Token shape changes in Step 3 ({ sub, sid }) and Step 5 (token pair).
+    const payload = { sub: user.id, username: user.email };
     return {
       access_token: await this.jwtService.signAsync(payload),
     };
   }
 
-  async register({ email, password }: RegisterCredentials) {
-    const user = this.usersRepository.create({ email, password });
+  async register({ email, password }: RegisterCredentials): Promise<void> {
+    const user = this.usersRepository.create({
+      email: normalizeEmail(email),
+      password: await this.passwordHasher.hash(password),
+    });
 
-    await this.usersRepository.save(user);
+    try {
+      await this.usersRepository.save(user);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException('Email is already registered');
+      }
+      throw error;
+    }
   }
 
   async getAuthenticatedUser() {
-    const value = null;
-    return value;
+    // Implemented in Step 3.
+    return null;
   }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    error instanceof QueryFailedError &&
+    (error.driverError as { code?: string } | undefined)?.code ===
+      PG_UNIQUE_VIOLATION
+  );
 }

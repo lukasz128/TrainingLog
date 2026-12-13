@@ -2,6 +2,7 @@ require('reflect-metadata');
 
 const fs = require('fs');
 const path = require('path');
+const argon2 = require('argon2');
 const { DataSource } = require('typeorm');
 const workspaceRoot = path.resolve(__dirname, '../../..');
 
@@ -34,7 +35,7 @@ const {
 const {
   ActivityAlternativeGroup,
 } = require('../../../libs/api/activities/strength/src/lib/entities/activity-alternative-group.entity');
-const { User } = require('../src/app/features/auth/auth.entity');
+const { User } = require('../../../libs/api/auth/src/lib/auth.entity');
 
 // `--reset` drops strength + template tables before seeding (dev only).
 const shouldReset = process.argv.includes('--reset');
@@ -90,7 +91,8 @@ const dictionaryExercises = [
   },
 ];
 
-// Dev-only credentials (auth compares plain passwords for now).
+// Dev-only credentials. The password is stored as an Argon2id hash (see
+// resolveDevUserId), never in plain text.
 const devUser = {
   id: 'dev-user',
   email: 'dev@traininglog.local',
@@ -221,9 +223,30 @@ const activityExercises = [
 ];
 
 const sets = [
-  ['activity-exercise-bench-press', [[true, 60, 6], [true, 70, 6], [false, 80, 6]]],
-  ['activity-exercise-chin-up', [[true, 0, 6], [false, 5, 5], [false, null, null]]],
-  ['activity-exercise-hack-squat', [[false, 120, 6], [false, null, null], [false, null, null]]],
+  [
+    'activity-exercise-bench-press',
+    [
+      [true, 60, 6],
+      [true, 70, 6],
+      [false, 80, 6],
+    ],
+  ],
+  [
+    'activity-exercise-chin-up',
+    [
+      [true, 0, 6],
+      [false, 5, 5],
+      [false, null, null],
+    ],
+  ],
+  [
+    'activity-exercise-hack-squat',
+    [
+      [false, 120, 6],
+      [false, null, null],
+      [false, null, null],
+    ],
+  ],
 ].flatMap(([activityExerciseId, values]) =>
   values.map(([done, weight, reps], orderIndex) => ({
     id: `${activityExerciseId}-set-${orderIndex + 1}`,
@@ -271,13 +294,23 @@ const dataSource = new DataSource({
 });
 
 async function resolveDevUserId(entityManager) {
+  const passwordHash = await argon2.hash(devUser.password, {
+    type: argon2.argon2id,
+  });
   const existing = await entityManager.findOne(User, {
     where: { email: devUser.email },
   });
   if (existing) {
+    // Re-hash on every seed, so a dev user left over from the plain-text era
+    // can log in again without a reset.
+    await entityManager.update(
+      User,
+      { id: existing.id },
+      { password: passwordHash },
+    );
     return existing.id;
   }
-  await entityManager.insert(User, devUser);
+  await entityManager.insert(User, { ...devUser, password: passwordHash });
   return devUser.id;
 }
 
@@ -310,11 +343,9 @@ async function seed() {
         ['id'],
       );
 
-      await entityManager.upsert(
-        WorkoutTemplate,
-        { ...template, userId },
-        ['id'],
-      );
+      await entityManager.upsert(WorkoutTemplate, { ...template, userId }, [
+        'id',
+      ]);
       await entityManager.upsert(
         TemplateAlternativeGroup,
         templateAlternativeGroups,
@@ -337,11 +368,9 @@ async function seed() {
       await entityManager.upsert(StrengthActivity, { ...activity, userId }, [
         'id',
       ]);
-      await entityManager.upsert(
-        StrengthActivityExercise,
-        activityExercises,
-        ['id'],
-      );
+      await entityManager.upsert(StrengthActivityExercise, activityExercises, [
+        'id',
+      ]);
       await entityManager.upsert(StrengthSet, sets, ['id']);
     });
 
@@ -349,7 +378,9 @@ async function seed() {
     console.log(`Dev user: ${devUser.email} / ${devUser.password}`);
     console.log(`Exercises: ${dictionaryExercises.length}`);
     console.log('Templates: 1');
-    console.log(`Template alternative groups: ${templateAlternativeGroups.length}`);
+    console.log(
+      `Template alternative groups: ${templateAlternativeGroups.length}`,
+    );
     console.log(`Template exercises: ${templateExercises.length}`);
     console.log('Activities: 1');
     console.log(`Activity exercises: ${activityExercises.length}`);

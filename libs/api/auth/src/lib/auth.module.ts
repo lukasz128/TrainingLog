@@ -6,6 +6,7 @@ import { AuthEnvironmentVariables, durationToSeconds } from './auth.config';
 import { AuthController } from './auth.controller';
 import { User } from './auth.entity';
 import { AuthService } from './auth.service';
+import { PasswordHasher } from './password-hasher';
 
 @Module({
   imports: [
@@ -27,7 +28,7 @@ import { AuthService } from './auth.service';
       }),
     }),
   ],
-  providers: [AuthService],
+  providers: [AuthService, PasswordHasher],
   controllers: [AuthController],
 })
 export class AuthModule {}
