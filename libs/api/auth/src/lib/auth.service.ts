@@ -5,13 +5,16 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
+import { randomUUID } from 'node:crypto';
 import { QueryFailedError, Repository } from 'typeorm';
 
 import { User } from './auth.entity';
 import {
+  JwtPayload,
   LoginCredentials,
   normalizeEmail,
   RegisterCredentials,
+  UserProfile,
 } from './auth.types';
 import { PasswordHasher } from './password-hasher';
 
@@ -44,8 +47,9 @@ export class AuthService {
       throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
     }
 
-    // Token shape changes in Step 3 ({ sub, sid }) and Step 5 (token pair).
-    const payload = { sub: user.id, username: user.email };
+    // `sid` is a per-login placeholder until Step 4 introduces refresh
+    // sessions; Step 5 makes it the session family id and returns a pair.
+    const payload: JwtPayload = { sub: user.id, sid: randomUUID() };
     return {
       access_token: await this.jwtService.signAsync(payload),
     };
@@ -67,9 +71,17 @@ export class AuthService {
     }
   }
 
-  async getAuthenticatedUser() {
-    // Implemented in Step 3.
-    return null;
+  async getProfile(userId: string): Promise<UserProfile> {
+    const user = await this.usersRepository.findOne({
+      where: { id: userId },
+      select: { id: true, email: true, isActive: true },
+    });
+
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException();
+    }
+
+    return { id: user.id, email: user.email };
   }
 }
 

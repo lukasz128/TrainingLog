@@ -1,4 +1,5 @@
 import { Transform } from 'class-transformer';
+import { Request } from 'express';
 import {
   IsEmail,
   IsNotEmpty,
@@ -7,9 +8,35 @@ import {
   MinLength,
 } from 'class-validator';
 
+/**
+ * Claims the app reads from a verified access token.
+ * `sub` = user id, `sid` = refresh-session family id (a per-login placeholder
+ * until Step 4). `iss`, `aud`, `exp` and `iat` are checked by `AuthGuard`.
+ */
 export interface JwtPayload {
   sub: string;
-  username: string;
+  sid: string;
+}
+
+export type AuthenticatedRequest = Request & { user?: JwtPayload };
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/** `true` when `value` carries non-empty string `sub` and `sid` claims. */
+export function isAccessTokenPayload(value: unknown): value is JwtPayload {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const { sub, sid } = value as Record<string, unknown>;
+  return isNonEmptyString(sub) && isNonEmptyString(sid);
+}
+
+/** Public profile returned by `GET /auth/me`. Never add `password` here. */
+export interface UserProfile {
+  id: string;
+  email: string;
 }
 
 /** RFC 5321 limit for a full address. */

@@ -3,6 +3,8 @@ import { JwtService } from '@nestjs/jwt';
 import { AuthService, PasswordHasher, User } from 'api-auth';
 import { QueryFailedError, Repository } from 'typeorm';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 type UsersRepo = jest.Mocked<
   Pick<Repository<User>, 'findOne' | 'create' | 'save'>
 >;
@@ -54,6 +56,26 @@ describe('AuthService', () => {
       ).resolves.toEqual({ access_token: 'signed.jwt' });
     });
 
+    it('signs only { sub, sid }, with a fresh sid per login', async () => {
+      repo.findOne.mockResolvedValue(existingUser());
+      const credentials = {
+        email: 'dev@traininglog.local',
+        password: 'correct-horse',
+      };
+
+      await service.login(credentials);
+      await service.login(credentials);
+
+      const [first, second] = jwt.signAsync.mock.calls.map(
+        ([payload]) => payload as Record<string, unknown>,
+      );
+      expect(Object.keys(first).sort()).toEqual(['sid', 'sub']);
+      expect(first.sub).toBe('user-1');
+      expect(first.sid).toMatch(UUID);
+      expect(second.sid).toMatch(UUID);
+      expect(second.sid).not.toBe(first.sid);
+    });
+
     it('looks the user up by normalized email only and selects the hash', async () => {
       repo.findOne.mockResolvedValue(existingUser());
 
@@ -101,6 +123,37 @@ describe('AuthService', () => {
           password: 'correct-horse',
         }),
       ).rejects.toThrow(new UnauthorizedException('Invalid credentials'));
+    });
+  });
+
+  describe('getProfile', () => {
+    it('returns only id and email', async () => {
+      repo.findOne.mockResolvedValue(existingUser());
+
+      await expect(service.getProfile('user-1')).resolves.toEqual({
+        id: 'user-1',
+        email: 'dev@traininglog.local',
+      });
+      expect(repo.findOne).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        select: { id: true, email: true, isActive: true },
+      });
+    });
+
+    it('returns 401 for a user that no longer exists', async () => {
+      repo.findOne.mockResolvedValue(null);
+
+      await expect(service.getProfile('gone')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+
+    it('returns 401 for an inactive user', async () => {
+      repo.findOne.mockResolvedValue(existingUser({ isActive: false }));
+
+      await expect(service.getProfile('user-1')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
     });
   });
 

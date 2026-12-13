@@ -1,7 +1,13 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 
+import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
-import { LoginCredentials, RegisterCredentials } from './auth.types';
+import {
+  LoginCredentials,
+  RegisterCredentials,
+  UserProfile,
+} from './auth.types';
+import { CurrentUserId } from './current-user-id.decorator';
 
 @Controller('auth')
 export class AuthController {
@@ -17,8 +23,9 @@ export class AuthController {
     return this.root.register(registerCredentials);
   }
 
+  @UseGuards(AuthGuard)
   @Get('/me')
-  getUser() {
-    return this.root.getAuthenticatedUser();
+  me(@CurrentUserId() userId: string): Promise<UserProfile> {
+    return this.root.getProfile(userId);
   }
 }
