@@ -7,3 +7,5 @@ export * from './lib/auth.service';
 export * from './lib/auth.types';
 export * from './lib/current-user-id.decorator';
 export * from './lib/password-hasher';
+export * from './lib/refresh-session.entity';
+export * from './lib/refresh-session.service';

@@ -11,10 +11,12 @@ import { AuthController } from './auth.controller';
 import { User } from './auth.entity';
 import { AuthService } from './auth.service';
 import { PasswordHasher } from './password-hasher';
+import { RefreshSession } from './refresh-session.entity';
+import { RefreshSessionService } from './refresh-session.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User]),
+    TypeOrmModule.forFeature([User, RefreshSession]),
     JwtModule.registerAsync({
       global: true,
       inject: [ConfigService],
@@ -22,7 +24,7 @@ import { PasswordHasher } from './password-hasher';
         accessTokenJwtModuleOptions(readAccessTokenSettings(config)),
     }),
   ],
-  providers: [AuthService, PasswordHasher],
+  providers: [AuthService, PasswordHasher, RefreshSessionService],
   controllers: [AuthController],
 })
 export class AuthModule {}

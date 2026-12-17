@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AuthModule, User } from 'api-auth';
+import { AuthModule, RefreshSession, User } from 'api-auth';
 import {
   ActivityAlternativeGroup,
   StrengthActivity,
@@ -33,6 +33,7 @@ import { validateEnv } from './config/env.validation';
       database: process.env.DB_NAME,
       entities: [
         User,
+        RefreshSession,
         StrengthActivity,
         StrengthActivityExercise,
         StrengthExerciseDictionary,

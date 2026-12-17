@@ -11,7 +11,8 @@ import {
 /**
  * Claims the app reads from a verified access token.
  * `sub` = user id, `sid` = refresh-session family id (a per-login placeholder
- * until Step 4). `iss`, `aud`, `exp` and `iat` are checked by `AuthGuard`.
+ * until login creates refresh sessions in Step 5). `iss`, `aud`, `exp` and
+ * `iat` are checked by `AuthGuard`.
  */
 export interface JwtPayload {
   sub: string;

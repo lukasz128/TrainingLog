@@ -14,6 +14,7 @@ import {
   AuthModule,
   CurrentUserId,
   PasswordHasher,
+  RefreshSession,
   User,
 } from 'api-auth';
 import { createHmac } from 'node:crypto';
@@ -73,6 +74,8 @@ describe('access token + AuthGuard + GET /auth/me (HTTP)', () => {
     })
       .overrideProvider(getRepositoryToken(User))
       .useValue(usersRepo)
+      .overrideProvider(getRepositoryToken(RefreshSession))
+      .useValue({})
       .compile();
 
     app = moduleRef.createNestApplication({ logger: false });

@@ -47,8 +47,8 @@ export class AuthService {
       throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
     }
 
-    // `sid` is a per-login placeholder until Step 4 introduces refresh
-    // sessions; Step 5 makes it the session family id and returns a pair.
+    // `sid` is a per-login placeholder; Step 5 creates a RefreshSession here,
+    // makes `sid` its family id and returns an access + refresh pair.
     const payload: JwtPayload = { sub: user.id, sid: randomUUID() };
     return {
       access_token: await this.jwtService.signAsync(payload),
