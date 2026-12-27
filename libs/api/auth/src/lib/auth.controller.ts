@@ -1,9 +1,20 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 
 import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
 import {
+  AuthTokens,
   LoginCredentials,
+  RefreshTokenRequest,
   RegisterCredentials,
   UserProfile,
 } from './auth.types';
@@ -14,8 +25,16 @@ export class AuthController {
   constructor(private readonly root: AuthService) {}
 
   @Post('/login')
-  async login(@Body() loginCredentials: LoginCredentials) {
-    return await this.root.login(loginCredentials);
+  @Header('Cache-Control', 'no-store')
+  login(@Body() loginCredentials: LoginCredentials): Promise<AuthTokens> {
+    return this.root.login(loginCredentials);
+  }
+
+  @Post('/refresh')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  refresh(@Body() { refreshToken }: RefreshTokenRequest): Promise<AuthTokens> {
+    return this.root.refresh(refreshToken);
   }
 
   @Post('/register')

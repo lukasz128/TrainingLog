@@ -160,4 +160,113 @@ describeDb('RefreshSession on Postgres', () => {
 
     await expect(sessions.count()).resolves.toBe(0);
   });
+
+  describe('rotate', () => {
+    const byId = (id: string) => sessions.findOneByOrFail({ id });
+
+    it('consumes the token and links a replacement in the same family', async () => {
+      const login = await service.create({ userId: user.id }, NOW);
+
+      const result = await service.rotate(login.refreshToken, at(DAY_MS));
+
+      expect(result.status).toBe('rotated');
+      if (result.status !== 'rotated') return;
+      const old = await byId(login.session.id);
+      const next = await byId(result.session.id);
+      expect(old.consumedAt).toEqual(at(DAY_MS));
+      expect(old.replacedById).toBe(next.id);
+      expect(next.familyId).toBe(login.session.familyId);
+      expect(next.absoluteExpiresAt).toEqual(login.session.absoluteExpiresAt);
+      expect(next.expiresAt).toEqual(at(31 * DAY_MS));
+      expect(next.tokenHash).toBe(hashRefreshToken(result.refreshToken));
+      expect(next.consumedAt).toBeNull();
+    });
+
+    it('rejects a consumed token as reuse and revokes the whole family', async () => {
+      const login = await service.create({ userId: user.id }, NOW);
+      const first = await service.rotate(login.refreshToken, at(1000));
+      if (first.status !== 'rotated') throw new Error('rotation failed');
+      const otherLogin = await service.create({ userId: user.id }, NOW);
+
+      await expect(
+        service.rotate(login.refreshToken, at(2000)),
+      ).resolves.toEqual({
+        status: 'reused',
+        userId: user.id,
+        familyId: login.session.familyId,
+      });
+
+      expect((await byId(login.session.id)).revokedAt).toEqual(at(2000));
+      expect((await byId(first.session.id)).revokedAt).toEqual(at(2000));
+      expect((await byId(otherLogin.session.id)).revokedAt).toBeNull();
+      // The legitimate holder's newer token is dead too.
+      await expect(
+        service.rotate(first.refreshToken, at(3000)),
+      ).resolves.toEqual({ status: 'invalid' });
+    });
+
+    it('rejects a revoked token', async () => {
+      const login = await service.create({ userId: user.id }, NOW);
+      await service.revokeForLogout(login.refreshToken, at(1000));
+
+      await expect(
+        service.rotate(login.refreshToken, at(2000)),
+      ).resolves.toEqual({ status: 'invalid' });
+    });
+
+    it('rejects an expired token and an unknown one', async () => {
+      const login = await service.create({ userId: user.id }, NOW);
+
+      await expect(
+        service.rotate(login.refreshToken, at(30 * DAY_MS)),
+      ).resolves.toEqual({ status: 'invalid' });
+      await expect(service.rotate('unknown', NOW)).resolves.toEqual({
+        status: 'invalid',
+      });
+      expect((await byId(login.session.id)).consumedAt).toBeNull();
+    });
+
+    it('never extends the absolute expiry', async () => {
+      const login = await service.create({ userId: user.id }, NOW);
+      let token = login.refreshToken;
+      for (const day of [29, 58, 87]) {
+        const result = await service.rotate(token, at(day * DAY_MS));
+        if (result.status !== 'rotated') throw new Error(`day ${day}`);
+        token = result.refreshToken;
+        expect(result.session.absoluteExpiresAt).toEqual(at(90 * DAY_MS));
+      }
+      // Last rotation's sliding expiry is capped at the absolute one.
+      await expect(
+        service.rotate(token, at(90 * DAY_MS)),
+      ).resolves.toEqual({ status: 'invalid' });
+    });
+
+    it.each([2, 5])(
+      '%i concurrent refreshes of one token: exactly one succeeds, the family is revoked',
+      async (parallel) => {
+        const login = await service.create({ userId: user.id }, NOW);
+
+        const results = await Promise.all(
+          Array.from({ length: parallel }, () =>
+            service.rotate(login.refreshToken, at(1000)),
+          ),
+        );
+
+        // The first loser detects reuse and revokes the family; any later
+        // loser then finds the row revoked (`invalid`). Both are a 401.
+        const statuses = results.map((r) => r.status);
+        expect(statuses.filter((s) => s === 'rotated')).toHaveLength(1);
+        expect(statuses.filter((s) => s === 'reused')).toHaveLength(1);
+        expect(statuses.filter((s) => s === 'invalid')).toHaveLength(
+          parallel - 2,
+        );
+        // One replacement only, and reuse revoked the whole family.
+        const rows = await sessions.find({
+          where: { familyId: login.session.familyId },
+        });
+        expect(rows).toHaveLength(2);
+        expect(rows.every((r) => r.revokedAt !== null)).toBe(true);
+      },
+    );
+  });
 });

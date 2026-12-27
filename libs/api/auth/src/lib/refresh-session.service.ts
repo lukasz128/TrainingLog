@@ -53,8 +53,21 @@ export interface CreatedRefreshSession {
 }
 
 /**
- * Persistence for refresh sessions. Every method takes an optional
- * `EntityManager`, so Step 5's rotation can run them in one transaction.
+ * Outcome of `RefreshSessionService.rotate()`:
+ * - `rotated`: the token was consumed and `session` / `refreshToken` replace it.
+ * - `reused`: the token had already been consumed; its whole family has been
+ *   revoked (committed) and the caller must answer `401`.
+ * - `invalid`: unknown, revoked or expired token; the caller must answer `401`.
+ */
+export type RefreshRotationResult =
+  | ({ status: 'rotated' } & CreatedRefreshSession)
+  | { status: 'reused'; userId: string; familyId: string }
+  | { status: 'invalid' };
+
+/**
+ * Persistence for refresh sessions. Every method except `rotate` (which opens
+ * its own transaction) takes an optional `EntityManager`, so callers can run
+ * them inside a transaction.
  *
  * Timestamps are compared against a JS `Date` (never SQL `now()`), because the
  * columns are `timestamp` without time zone, like the rest of the schema.
@@ -154,6 +167,76 @@ export class RefreshSessionService {
     if (session) {
       await this.revokeFamily(session.familyId, now, manager);
     }
+  }
+
+  /**
+   * Atomically consumes `refreshToken` and issues its replacement.
+   *
+   * Runs in one transaction and locks the token's row (`SELECT ... FOR
+   * UPDATE`), so two concurrent calls with the same token are serialized: the
+   * first rotates it, the second then sees it consumed and is treated as
+   * reuse, which revokes the family. The client is expected to serialize its
+   * refreshes, so a parallel refresh of one token is suspicious by design.
+   *
+   * Checks, in order: unknown or revoked -> `invalid`; already consumed ->
+   * `reused` (checked before expiry, so a stolen old token always kills the
+   * family); past either expiry -> `invalid`; otherwise the row is marked
+   * consumed, linked to its replacement (`replacedById`), and the replacement
+   * keeps the family id and `absoluteExpiresAt`.
+   */
+  async rotate(
+    refreshToken: string,
+    now: Date = new Date(),
+  ): Promise<RefreshRotationResult> {
+    const tokenHash = hashRefreshToken(refreshToken);
+
+    return this.sessions.manager.transaction(async (manager) => {
+      const repo = this.repo(manager);
+      const current = await repo.findOne({
+        where: { tokenHash },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!current || current.revokedAt !== null) {
+        return { status: 'invalid' };
+      }
+
+      if (current.consumedAt !== null) {
+        // Returned, not thrown: throwing would roll back the revocation.
+        await this.revokeFamily(current.familyId, now, manager);
+        return {
+          status: 'reused',
+          userId: current.userId,
+          familyId: current.familyId,
+        };
+      }
+
+      if (!isRefreshSessionActive(current, now)) {
+        return { status: 'invalid' };
+      }
+
+      const replacement = await this.create(
+        {
+          userId: current.userId,
+          familyId: current.familyId,
+          absoluteExpiresAt: current.absoluteExpiresAt,
+        },
+        now,
+        manager,
+      );
+
+      // Compare-and-set on top of the row lock: if the row was consumed after
+      // all, fail the transaction so the replacement is rolled back too.
+      const consumed = await repo.update(
+        { id: current.id, consumedAt: IsNull(), revokedAt: IsNull() },
+        { consumedAt: now, replacedById: replacement.session.id },
+      );
+      if (consumed.affected !== 1) {
+        throw new Error('Refresh session changed during rotation');
+      }
+
+      return { status: 'rotated', ...replacement };
+    });
   }
 
   /**

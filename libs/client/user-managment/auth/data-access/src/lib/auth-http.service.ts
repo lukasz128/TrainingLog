@@ -7,8 +7,13 @@ export interface LoginCredentials {
   password: string;
 }
 
+/** `POST /api/auth/login` and `POST /api/auth/refresh` response. */
 export interface LoginResponse {
-  access_token: string;
+  accessToken: string;
+  /** Seconds. */
+  accessTokenExpiresIn: number;
+  refreshToken: string;
+  user: { id: string; email: string };
 }
 
 export interface RegisterCredentials {

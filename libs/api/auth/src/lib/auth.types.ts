@@ -10,9 +10,8 @@ import {
 
 /**
  * Claims the app reads from a verified access token.
- * `sub` = user id, `sid` = refresh-session family id (a per-login placeholder
- * until login creates refresh sessions in Step 5). `iss`, `aud`, `exp` and
- * `iat` are checked by `AuthGuard`.
+ * `sub` = user id, `sid` = refresh-session family id (one per login, kept
+ * across rotations). `iss`, `aud`, `exp` and `iat` are checked by `AuthGuard`.
  */
 export interface JwtPayload {
   sub: string;
@@ -38,6 +37,28 @@ export function isAccessTokenPayload(value: unknown): value is JwtPayload {
 export interface UserProfile {
   id: string;
   email: string;
+}
+
+/**
+ * Returned by `POST /auth/login` and `POST /auth/refresh`.
+ * The refresh token is returned once and only its hash is stored.
+ */
+export interface AuthTokens {
+  accessToken: string;
+  /** Access-token lifetime in seconds (`JWT_ACCESS_TTL`). */
+  accessTokenExpiresIn: number;
+  refreshToken: string;
+  user: UserProfile;
+}
+
+/** Issued tokens are 43 chars; anything much longer is not worth hashing. */
+export const REFRESH_TOKEN_MAX_LENGTH = 128;
+
+export class RefreshTokenRequest {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(REFRESH_TOKEN_MAX_LENGTH)
+  refreshToken!: string;
 }
 
 /** RFC 5321 limit for a full address. */

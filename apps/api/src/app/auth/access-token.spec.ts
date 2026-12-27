@@ -15,6 +15,7 @@ import {
   CurrentUserId,
   PasswordHasher,
   RefreshSession,
+  RefreshSessionService,
   User,
 } from 'api-auth';
 import { createHmac } from 'node:crypto';
@@ -52,6 +53,11 @@ describe('access token + AuthGuard + GET /auth/me (HTTP)', () => {
   let baseUrl: string;
   let jwt: JwtService;
   const usersRepo = { findOne: jest.fn(), create: jest.fn(), save: jest.fn() };
+  const refreshSessions = {
+    create: jest.fn(),
+    rotate: jest.fn(),
+    revokeFamily: jest.fn(),
+  };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -76,6 +82,8 @@ describe('access token + AuthGuard + GET /auth/me (HTTP)', () => {
       .useValue(usersRepo)
       .overrideProvider(getRepositoryToken(RefreshSession))
       .useValue({})
+      .overrideProvider(RefreshSessionService)
+      .useValue(refreshSessions)
       .compile();
 
     app = moduleRef.createNestApplication({ logger: false });
@@ -91,7 +99,19 @@ describe('access token + AuthGuard + GET /auth/me (HTTP)', () => {
 
   beforeEach(() => {
     usersRepo.findOne.mockReset();
+    refreshSessions.rotate.mockReset();
+    refreshSessions.create.mockReset().mockResolvedValue({
+      session: { familyId: 'family-1' } as RefreshSession,
+      refreshToken: 'raw-refresh-token',
+    });
   });
+
+  const post = (path: string, body: unknown) =>
+    fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
 
   const get = (path: string, token?: string, scheme = 'Bearer') =>
     fetch(`${baseUrl}${path}`, {
@@ -171,11 +191,21 @@ describe('access token + AuthGuard + GET /auth/me (HTTP)', () => {
         }),
       });
       expect(response.status).toBe(201);
-      const { access_token } = (await response.json()) as {
-        access_token: string;
-      };
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      const body = await response.json();
+      expect(body).toEqual({
+        accessToken: expect.any(String),
+        accessTokenExpiresIn: 900,
+        refreshToken: 'raw-refresh-token',
+        user: { id: 'user-1', email: 'dev@traininglog.local' },
+      });
+      const { accessToken } = body as { accessToken: string };
+      expect(jwt.decode(accessToken)).toMatchObject({
+        sub: 'user-1',
+        sid: 'family-1',
+      });
 
-      const protectedResponse = await get('/protected', access_token);
+      const protectedResponse = await get('/protected', accessToken);
       expect(protectedResponse.status).toBe(200);
       await expect(protectedResponse.json()).resolves.toEqual({
         userId: 'user-1',
@@ -321,6 +351,67 @@ describe('access token + AuthGuard + GET /auth/me (HTTP)', () => {
       const response = await get('/auth/me', await validToken());
 
       expect(response.status).toBe(401);
+    });
+  });
+
+  describe('POST /auth/refresh (validation and HTTP shape)', () => {
+    it('returns 200 with a new pair and Cache-Control: no-store', async () => {
+      refreshSessions.rotate.mockResolvedValue({
+        status: 'rotated',
+        session: { userId: 'user-1', familyId: 'family-5' } as RefreshSession,
+        refreshToken: 'next-refresh-token',
+      });
+      usersRepo.findOne.mockResolvedValue(devUser);
+
+      const response = await post('/auth/refresh', {
+        refreshToken: 'current-refresh-token',
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      const body = (await response.json()) as { accessToken: string };
+      expect(body).toEqual({
+        accessToken: expect.any(String),
+        accessTokenExpiresIn: 900,
+        refreshToken: 'next-refresh-token',
+        user: { id: 'user-1', email: 'dev@traininglog.local' },
+      });
+      expect(jwt.decode(body.accessToken)).toMatchObject({
+        sub: 'user-1',
+        sid: 'family-5',
+      });
+      expect(refreshSessions.rotate).toHaveBeenCalledWith(
+        'current-refresh-token',
+      );
+      expect((await get('/protected', body.accessToken)).status).toBe(200);
+    });
+
+    it.each([
+      ['invalid', { status: 'invalid' }],
+      ['reused', { status: 'reused', userId: 'user-1', familyId: 'f' }],
+    ])('returns a bare 401 for an %s token', async (_case, result) => {
+      refreshSessions.rotate.mockResolvedValue(result);
+
+      const response = await post('/auth/refresh', { refreshToken: 'x' });
+
+      expect(response.status).toBe(401);
+      await expect(response.json()).resolves.toEqual({
+        statusCode: 401,
+        message: 'Unauthorized',
+      });
+    });
+
+    it.each([
+      ['missing token', {}],
+      ['empty token', { refreshToken: '' }],
+      ['non-string token', { refreshToken: 42 }],
+      ['oversized token', { refreshToken: 'a'.repeat(129) }],
+      ['extra field', { refreshToken: 'x', userId: 'user-2' }],
+    ])('returns 400 for %s without touching sessions', async (_case, body) => {
+      const response = await post('/auth/refresh', body);
+
+      expect(response.status).toBe(400);
+      expect(refreshSessions.rotate).not.toHaveBeenCalled();
     });
   });
 });

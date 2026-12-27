@@ -20,8 +20,10 @@ export class LoginPageComponent {
   private readonly router = inject(Router);
 
   protected login(model: LoginCredentials) {
-    return this.http.login$(model).subscribe(({ access_token }) => {
-      this.root.token = access_token;
+    // The refresh token is ignored until secure storage and the auth state
+    // service exist (Steps 7 and 9); the access token stays in memory only.
+    return this.http.login$(model).subscribe(({ accessToken }) => {
+      this.root.token = accessToken;
       this.router.navigate(['/instance']);
     });
   }

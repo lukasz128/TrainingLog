@@ -264,6 +264,122 @@ describe('RefreshSessionService', () => {
     });
   });
 
+  describe('rotate (transaction logic; the real locking is in refresh-session.db.spec.ts)', () => {
+    let txRepo: SessionsRepo;
+    let manager: EntityManager;
+    let transaction: jest.Mock;
+
+    beforeEach(() => {
+      txRepo = {
+        create: jest.fn((data) => data as RefreshSession),
+        save: jest.fn(
+          async (row) => ({ id: 'replacement-id', ...row }) as RefreshSession,
+        ),
+        findOne: jest.fn(),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      } as unknown as SessionsRepo;
+      manager = {
+        getRepository: jest.fn().mockReturnValue(txRepo),
+      } as unknown as EntityManager;
+      transaction = jest.fn((work: (m: EntityManager) => unknown) =>
+        work(manager),
+      );
+      Object.assign(repo, { manager: { transaction } });
+    });
+
+    it('locks the row by hash inside one transaction', async () => {
+      txRepo.findOne.mockResolvedValue(sessionRow());
+
+      await service.rotate('raw-token', NOW);
+
+      expect(transaction).toHaveBeenCalledTimes(1);
+      expect(txRepo.findOne).toHaveBeenCalledWith({
+        where: { tokenHash: hashRefreshToken('raw-token') },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(repo.findOne).not.toHaveBeenCalled();
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('consumes the token and inserts a replacement in the same family', async () => {
+      txRepo.findOne.mockResolvedValue(sessionRow());
+
+      const result = await service.rotate('raw-token', NOW);
+
+      expect(result.status).toBe('rotated');
+      if (result.status !== 'rotated') return;
+      expect(result.refreshToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(result.refreshToken).not.toBe('raw-token');
+      expect(result.session).toMatchObject({
+        id: 'replacement-id',
+        userId: 'user-1',
+        familyId: 'family-1',
+        tokenHash: hashRefreshToken(result.refreshToken),
+        absoluteExpiresAt: at(89 * DAY_MS),
+        expiresAt: at(30 * DAY_MS),
+      });
+      expect(txRepo.update).toHaveBeenCalledWith(
+        {
+          id: 'session-1',
+          consumedAt: expect.anything(),
+          revokedAt: expect.anything(),
+        },
+        { consumedAt: NOW, replacedById: 'replacement-id' },
+      );
+    });
+
+    it.each([
+      ['unknown', null],
+      ['revoked', sessionRow({ revokedAt: at(-1000) })],
+      ['expired', sessionRow({ expiresAt: at(-1) })],
+      ['past absolute expiry', sessionRow({ absoluteExpiresAt: at(-1) })],
+    ])('returns invalid for a %s token and writes nothing', async (_l, row) => {
+      txRepo.findOne.mockResolvedValue(row);
+
+      await expect(service.rotate('raw-token', NOW)).resolves.toEqual({
+        status: 'invalid',
+      });
+      expect(txRepo.save).not.toHaveBeenCalled();
+      expect(txRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('treats a consumed token as reuse and revokes its family', async () => {
+      txRepo.findOne.mockResolvedValue(
+        sessionRow({ consumedAt: at(-1000), familyId: 'family-3' }),
+      );
+
+      await expect(service.rotate('raw-token', NOW)).resolves.toEqual({
+        status: 'reused',
+        userId: 'user-1',
+        familyId: 'family-3',
+      });
+      expect(txRepo.save).not.toHaveBeenCalled();
+      expect(txRepo.update).toHaveBeenCalledWith(
+        { familyId: 'family-3', revokedAt: expect.anything() },
+        { revokedAt: NOW },
+      );
+    });
+
+    it('checks reuse before expiry, so an old stolen token still revokes the family', async () => {
+      txRepo.findOne.mockResolvedValue(
+        sessionRow({ consumedAt: at(-40 * DAY_MS), expiresAt: at(-1) }),
+      );
+
+      await expect(service.rotate('raw-token', NOW)).resolves.toMatchObject({
+        status: 'reused',
+      });
+    });
+
+    it('fails the transaction if the row was consumed after all', async () => {
+      txRepo.findOne.mockResolvedValue(sessionRow());
+      txRepo.update.mockResolvedValue({ affected: 0, raw: [], generatedMaps: [] });
+
+      await expect(service.rotate('raw-token', NOW)).rejects.toThrow(
+        'Refresh session changed during rotation',
+      );
+    });
+  });
+
   it('uses the given EntityManager instead of the injected repository', async () => {
     const txRepo = {
       findOne: jest.fn().mockResolvedValue(sessionRow()),
