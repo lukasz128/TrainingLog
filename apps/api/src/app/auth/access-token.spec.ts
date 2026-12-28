@@ -57,6 +57,8 @@ describe('access token + AuthGuard + GET /auth/me (HTTP)', () => {
     create: jest.fn(),
     rotate: jest.fn(),
     revokeFamily: jest.fn(),
+    revokeForLogout: jest.fn(),
+    cleanUpIfDue: jest.fn(),
   };
 
   beforeAll(async () => {
@@ -100,6 +102,7 @@ describe('access token + AuthGuard + GET /auth/me (HTTP)', () => {
   beforeEach(() => {
     usersRepo.findOne.mockReset();
     refreshSessions.rotate.mockReset();
+    refreshSessions.revokeForLogout.mockReset().mockResolvedValue(undefined);
     refreshSessions.create.mockReset().mockResolvedValue({
       session: { familyId: 'family-1' } as RefreshSession,
       refreshToken: 'raw-refresh-token',
@@ -412,6 +415,27 @@ describe('access token + AuthGuard + GET /auth/me (HTTP)', () => {
 
       expect(response.status).toBe(400);
       expect(refreshSessions.rotate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /auth/logout (validation and HTTP shape)', () => {
+    it('returns an empty 204 without needing an access token', async () => {
+      const response = await post('/auth/logout', { refreshToken: 'raw' });
+
+      expect(response.status).toBe(204);
+      await expect(response.text()).resolves.toBe('');
+      expect(refreshSessions.revokeForLogout).toHaveBeenCalledWith('raw');
+    });
+
+    it.each([
+      ['missing token', {}],
+      ['non-string token', { refreshToken: 42 }],
+      ['extra field', { refreshToken: 'x', userId: 'user-2' }],
+    ])('returns 400 for %s without touching sessions', async (_case, body) => {
+      const response = await post('/auth/logout', body);
+
+      expect(response.status).toBe(400);
+      expect(refreshSessions.revokeForLogout).not.toHaveBeenCalled();
     });
   });
 });

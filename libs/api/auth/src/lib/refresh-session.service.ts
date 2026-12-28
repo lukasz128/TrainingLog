@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -8,6 +8,9 @@ import { RefreshSession } from './refresh-session.entity';
 
 /** 32 random bytes = 256 bits of entropy. */
 export const REFRESH_TOKEN_BYTES = 32;
+
+/** `cleanUpIfDue` deletes dead rows at most once per hour and process. */
+export const REFRESH_SESSION_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
 /** New opaque refresh token: 32 random bytes, base64url (43 chars). */
 export function generateRefreshToken(): string {
@@ -66,16 +69,18 @@ export type RefreshRotationResult =
 
 /**
  * Persistence for refresh sessions. Every method except `rotate` (which opens
- * its own transaction) takes an optional `EntityManager`, so callers can run
- * them inside a transaction.
+ * its own transaction) and `cleanUpIfDue` takes an optional `EntityManager`,
+ * so callers can run them inside a transaction.
  *
  * Timestamps are compared against a JS `Date` (never SQL `now()`), because the
  * columns are `timestamp` without time zone, like the rest of the schema.
  */
 @Injectable()
 export class RefreshSessionService {
+  private readonly logger = new Logger(RefreshSessionService.name);
   private readonly ttlSeconds: number;
   private readonly absoluteTtlSeconds: number;
+  private lastCleanupAt: number | null = null;
 
   constructor(
     @InjectRepository(RefreshSession)
@@ -154,15 +159,26 @@ export class RefreshSessionService {
    * Logout: revokes the family of the given raw token. Unknown, expired or
    * already revoked tokens are a silent no-op, so logout is idempotent and
    * reveals nothing.
+   *
+   * Locks the token's row first, like `rotate`. Without the lock, a logout
+   * racing a refresh of the same token could miss the replacement row (not
+   * committed yet) and leave the session alive.
    */
   async revokeForLogout(
     refreshToken: string,
     now: Date = new Date(),
     manager?: EntityManager,
   ): Promise<void> {
+    if (!manager) {
+      return this.sessions.manager.transaction((transaction) =>
+        this.revokeForLogout(refreshToken, now, transaction),
+      );
+    }
+
     const session = await this.repo(manager).findOne({
       where: { tokenHash: hashRefreshToken(refreshToken) },
       select: { id: true, familyId: true },
+      lock: { mode: 'pessimistic_write' },
     });
     if (session) {
       await this.revokeFamily(session.familyId, now, manager);
@@ -240,9 +256,10 @@ export class RefreshSessionService {
   }
 
   /**
-   * Deletes rows that can never be used again: past either expiry, or
-   * revoked. Consumed rows that are still within their expiry are kept so
-   * that reuse of a rotated token can still be detected. Returns the count.
+   * Deletes rows that are no longer needed: revoked, past the absolute expiry,
+   * or expired without having been used. Consumed rows are kept until their
+   * family's absolute expiry, so that `rotate` can still detect reuse of an old
+   * token. Returns the count.
    */
   async deleteExpired(
     now: Date = new Date(),
@@ -252,11 +269,37 @@ export class RefreshSessionService {
       .createQueryBuilder()
       .delete()
       .from(RefreshSession)
-      .where('"expiresAt" <= :now', { now })
+      .where('"revokedAt" IS NOT NULL')
       .orWhere('"absoluteExpiresAt" <= :now', { now })
-      .orWhere('"revokedAt" IS NOT NULL')
+      .orWhere('("expiresAt" <= :now AND "consumedAt" IS NULL)', { now })
       .execute();
     return result.affected ?? 0;
+  }
+
+  /**
+   * Runs `deleteExpired` if the last run in this process was at least
+   * `REFRESH_SESSION_CLEANUP_INTERVAL_MS` ago. Called on login instead of from
+   * a scheduler. Never throws: a failed cleanup must not fail the login, and
+   * is retried after the next interval.
+   */
+  async cleanUpIfDue(now: Date = new Date()): Promise<void> {
+    if (
+      this.lastCleanupAt !== null &&
+      now.getTime() - this.lastCleanupAt < REFRESH_SESSION_CLEANUP_INTERVAL_MS
+    ) {
+      return;
+    }
+    // Set before the query, so parallel logins don't all run it.
+    this.lastCleanupAt = now.getTime();
+
+    try {
+      await this.deleteExpired(now);
+    } catch (error) {
+      // Name only: database errors carry query parameters.
+      this.logger.warn(
+        `Refresh session cleanup failed: ${error instanceof Error ? error.name : 'unknown error'}`,
+      );
+    }
   }
 
   private repo(manager?: EntityManager): Repository<RefreshSession> {

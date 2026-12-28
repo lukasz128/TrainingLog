@@ -23,6 +23,7 @@ JWT_SECRET=
 # REFRESH_ABSOLUTE_TTL=90d
 
 # --- Rate limiting (optional, defaults shown) ---
+# Counted per client IP and per route.
 # THROTTLE_TTL=1m
 # THROTTLE_LIMIT=100
 # THROTTLE_AUTH_* apply to login / register / refresh

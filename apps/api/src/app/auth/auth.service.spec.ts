@@ -17,7 +17,10 @@ import {
 import { QueryFailedError, Repository } from 'typeorm';
 
 type RefreshSessionsMock = jest.Mocked<
-  Pick<RefreshSessionService, 'create' | 'rotate' | 'revokeFamily'>
+  Pick<
+    RefreshSessionService,
+    'create' | 'rotate' | 'revokeFamily' | 'revokeForLogout' | 'cleanUpIfDue'
+  >
 >;
 
 const config = {
@@ -59,6 +62,8 @@ describe('AuthService', () => {
       })),
       rotate: jest.fn(),
       revokeFamily: jest.fn().mockResolvedValue(1),
+      revokeForLogout: jest.fn().mockResolvedValue(undefined),
+      cleanUpIfDue: jest.fn().mockResolvedValue(undefined),
     };
     service = new AuthService(
       repo as unknown as Repository<User>,
@@ -95,6 +100,7 @@ describe('AuthService', () => {
         user: { id: 'user-1', email: 'dev@traininglog.local' },
       });
       expect(refreshSessions.create).toHaveBeenCalledWith({ userId: 'user-1' });
+      expect(refreshSessions.cleanUpIfDue).toHaveBeenCalledTimes(1);
     });
 
     it('never returns the password hash', async () => {
@@ -116,6 +122,7 @@ describe('AuthService', () => {
         .catch(() => undefined);
 
       expect(refreshSessions.create).not.toHaveBeenCalled();
+      expect(refreshSessions.cleanUpIfDue).not.toHaveBeenCalled();
     });
 
     it('signs only { sub, sid }, with sid = a new family id per login', async () => {
@@ -266,6 +273,16 @@ describe('AuthService', () => {
         expect(jwt.signAsync).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe('logout', () => {
+    it('revokes the session of the given token', async () => {
+      await expect(service.logout('raw-refresh')).resolves.toBeUndefined();
+
+      expect(refreshSessions.revokeForLogout).toHaveBeenCalledWith(
+        'raw-refresh',
+      );
+    });
   });
 
   describe('getProfile', () => {

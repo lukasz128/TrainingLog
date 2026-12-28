@@ -27,7 +27,7 @@ const describeDb = DATABASE_URL ? describe : describe.skip;
 const EMAIL = 'lifter@traininglog.test';
 const PASSWORD = 'correct-horse-battery';
 
-describeDb('login token pair + POST /auth/refresh (HTTP, Postgres)', () => {
+describeDb('login token pair + refresh + logout (HTTP, Postgres)', () => {
   const schema = `test_tokens_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
   let admin: DataSource;
   let app: INestApplication;
@@ -218,5 +218,56 @@ describeDb('login token pair + POST /auth/refresh (HTTP, Postgres)', () => {
     expect((await refresh(tokens.refreshToken)).status).toBe(401);
     const rows = await familyRows(sid(tokens.accessToken));
     expect(rows.every((row) => row.revokedAt !== null)).toBe(true);
+  });
+
+  describe('POST /auth/logout', () => {
+    const logout = (refreshToken: string) =>
+      post('/auth/logout', { refreshToken });
+
+    it('revokes the session: refresh afterwards returns 401', async () => {
+      const first = await login();
+      const second = (await (
+        await refresh(first.refreshToken)
+      ).json()) as AuthTokens;
+      const otherDevice = await login();
+
+      expect((await logout(second.refreshToken)).status).toBe(204);
+
+      expect((await refresh(second.refreshToken)).status).toBe(401);
+      const rows = await familyRows(sid(first.accessToken));
+      expect(rows).toHaveLength(2);
+      expect(rows.every((row) => row.revokedAt !== null)).toBe(true);
+      // Another login (device) is unaffected.
+      expect((await refresh(otherDevice.refreshToken)).status).toBe(200);
+    });
+
+    it('is idempotent and answers the same for an unknown token', async () => {
+      const tokens = await login();
+
+      for (const token of [
+        tokens.refreshToken,
+        tokens.refreshToken,
+        'not-a-real-refresh-token',
+      ]) {
+        const response = await logout(token);
+        expect(response.status).toBe(204);
+        await expect(response.text()).resolves.toBe('');
+      }
+    });
+
+    it('leaves no live session when it races a refresh', async () => {
+      for (let i = 0; i < 10; i++) {
+        const tokens = await login();
+
+        const [, loggedOut] = await Promise.all([
+          refresh(tokens.refreshToken),
+          logout(tokens.refreshToken),
+        ]);
+
+        expect(loggedOut.status).toBe(204);
+        const rows = await familyRows(sid(tokens.accessToken));
+        expect(rows.every((row) => row.revokedAt !== null)).toBe(true);
+      }
+    });
   });
 });

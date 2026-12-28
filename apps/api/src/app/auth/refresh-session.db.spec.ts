@@ -152,6 +152,57 @@ describeDb('RefreshSession on Postgres', () => {
 
     const left = (await sessions.find()).map((s) => s.id).sort();
     expect(left).toEqual([active.session.id, consumed.session.id].sort());
+    expect(left).not.toContain(expired.session.id);
+  });
+
+  it('deleteExpired keeps consumed rows until the absolute expiry, so old tokens are still detected as reuse', async () => {
+    const login = await service.create({ userId: user.id }, NOW);
+    const rotated = await service.rotate(login.refreshToken, at(29 * DAY_MS));
+    expect(rotated.status).toBe('rotated');
+
+    await service.deleteExpired(at(40 * DAY_MS));
+
+    await expect(
+      service.rotate(login.refreshToken, at(40 * DAY_MS)),
+    ).resolves.toMatchObject({ status: 'reused' });
+
+    const other = await service.create({ userId: user.id }, NOW);
+    await sessions.update(other.session.id, { consumedAt: at(1000) });
+    await service.deleteExpired(at(90 * DAY_MS));
+    await expect(sessions.count()).resolves.toBe(0);
+  });
+
+  it('logout racing a refresh of the same token never leaves a live session', async () => {
+    const login = await service.create({ userId: user.id }, NOW);
+    let logout: Promise<void> | undefined;
+
+    // An in-flight rotation: token row locked, replacement not committed yet.
+    await db.transaction(async (manager) => {
+      await manager.getRepository(RefreshSession).findOneOrFail({
+        where: { id: login.session.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      await service.create(
+        {
+          userId: user.id,
+          familyId: login.session.familyId,
+          absoluteExpiresAt: login.session.absoluteExpiresAt,
+        },
+        NOW,
+        manager,
+      );
+      await manager
+        .getRepository(RefreshSession)
+        .update(login.session.id, { consumedAt: at(1000) });
+      logout = service.revokeForLogout(login.refreshToken, at(1000));
+      // Let the logout reach the locked row before this commits.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    await logout;
+
+    const rows = await sessions.find();
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.revokedAt !== null)).toBe(true);
   });
 
   it('deletes sessions when their user is deleted (ON DELETE CASCADE)', async () => {

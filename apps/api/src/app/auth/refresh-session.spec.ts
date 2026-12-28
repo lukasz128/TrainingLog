@@ -4,11 +4,13 @@ import {
   generateRefreshToken,
   hashRefreshToken,
   isRefreshSessionActive,
+  REFRESH_SESSION_CLEANUP_INTERVAL_MS,
   REFRESH_SESSION_TOKEN_HASH_UNIQUE_INDEX,
   RefreshSession,
   RefreshSessionService,
   User,
 } from 'api-auth';
+import { Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { EntityManager, getMetadataArgsStorage, Repository } from 'typeorm';
 
@@ -238,7 +240,16 @@ describe('RefreshSessionService', () => {
   });
 
   describe('revokeForLogout', () => {
-    it('finds the session by the hash of the raw token and revokes its family', async () => {
+    let transaction: jest.Mock;
+
+    beforeEach(() => {
+      transaction = jest.fn((work: (m: EntityManager) => unknown) =>
+        work({ getRepository: () => repo } as unknown as EntityManager),
+      );
+      Object.assign(repo, { manager: { transaction } });
+    });
+
+    it('locks the session by the hash of the raw token and revokes its family', async () => {
       repo.findOne.mockResolvedValue(sessionRow({ familyId: 'family-9' }));
 
       await service.revokeForLogout('raw-token', NOW);
@@ -246,8 +257,10 @@ describe('RefreshSessionService', () => {
       expect(repo.findOne).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { tokenHash: hashRefreshToken('raw-token') },
+          lock: { mode: 'pessimistic_write' },
         }),
       );
+      expect(transaction).toHaveBeenCalledTimes(1);
       expect(repo.update).toHaveBeenCalledWith(
         { familyId: 'family-9', revokedAt: expect.anything() },
         { revokedAt: NOW },
@@ -377,6 +390,40 @@ describe('RefreshSessionService', () => {
       await expect(service.rotate('raw-token', NOW)).rejects.toThrow(
         'Refresh session changed during rotation',
       );
+    });
+  });
+
+  describe('cleanUpIfDue', () => {
+    let deleteExpired: jest.SpyInstance;
+
+    beforeEach(() => {
+      deleteExpired = jest
+        .spyOn(service, 'deleteExpired')
+        .mockResolvedValue(0);
+    });
+
+    it('runs on the first call, then at most once per interval', async () => {
+      await service.cleanUpIfDue(NOW);
+      await service.cleanUpIfDue(at(REFRESH_SESSION_CLEANUP_INTERVAL_MS - 1));
+      expect(deleteExpired).toHaveBeenCalledTimes(1);
+      expect(deleteExpired).toHaveBeenCalledWith(NOW);
+
+      await service.cleanUpIfDue(at(REFRESH_SESSION_CLEANUP_INTERVAL_MS));
+      expect(deleteExpired).toHaveBeenCalledTimes(2);
+    });
+
+    it('swallows a failure and logs only the error name', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      deleteExpired.mockRejectedValue(new Error('row with secret-hash'));
+
+      await expect(service.cleanUpIfDue(NOW)).resolves.toBeUndefined();
+
+      expect(warn).toHaveBeenCalledWith(
+        'Refresh session cleanup failed: Error',
+      );
+      warn.mockRestore();
     });
   });
 

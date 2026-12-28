@@ -64,6 +64,7 @@ export class AuthService {
     const { session, refreshToken } = await this.refreshSessions.create({
       userId: user.id,
     });
+    await this.refreshSessions.cleanUpIfDue();
     return this.issueTokens(user, session.familyId, refreshToken);
   }
 
@@ -96,6 +97,14 @@ export class AuthService {
     }
 
     return this.issueTokens(user, session.familyId, result.refreshToken);
+  }
+
+  /**
+   * Revokes the token's session family. Unknown, expired and already revoked
+   * tokens succeed too, so the response says nothing about the token.
+   */
+  async logout(refreshToken: string): Promise<void> {
+    await this.refreshSessions.revokeForLogout(refreshToken);
   }
 
   async register({ email, password }: RegisterCredentials): Promise<void> {

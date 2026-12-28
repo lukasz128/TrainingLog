@@ -16,6 +16,7 @@ import {
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { validateEnv } from './config/env.validation';
+import { ThrottlingModule } from './config/throttling.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { validateEnv } from './config/env.validation';
       synchronize: true,
       autoLoadEntities: true,
     }),
+    ThrottlingModule,
     AuthModule,
     StrengthModule,
   ],
