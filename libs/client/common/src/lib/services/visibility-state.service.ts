@@ -19,6 +19,7 @@ export abstract class VisibilityStateService {
 
   readonly stateValue: Signal<boolean>;
 
+  // eslint-disable-next-line @angular-eslint/prefer-inject
   constructor(private readonly defaultValue: boolean) {
     this.state = signal<boolean>(defaultValue);
     this.stateValue = this.state.asReadonly();

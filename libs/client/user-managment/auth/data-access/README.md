@@ -2,6 +2,20 @@
 
 Secondary entry point of `auth`. It can be used by importing from `auth/data-access`.
 
+## Auth API
+
+`AuthHttpService` calls the API's `/auth` endpoints. The types in `auth.types.ts` mirror `libs/api/auth/src/lib/auth.types.ts`; change both together.
+
+| Method                   | Request               | Response      |
+| ------------------------ | --------------------- | ------------- |
+| `login$(credentials)`    | `POST /auth/login`    | `AuthTokens`  |
+| `register$(credentials)` | `POST /auth/register` | empty         |
+| `refresh$(refreshToken)` | `POST /auth/refresh`  | `AuthTokens`  |
+| `logout$(refreshToken)`  | `POST /auth/logout`   | empty         |
+| `me$()`                  | `GET /auth/me`        | `UserProfile` |
+
+The base URL is `apiUrl` from `ENVIRONMENT_CONFIG` (`apps/client/src/environments`). Development uses the relative `/api` through `proxy.conf.json`. The production build, which the native apps bundle, needs an absolute URL. The API must list the app's origin in `CORS_ORIGINS`.
+
 ## Refresh token storage
 
 Inject `REFRESH_TOKEN_STORE` (interface `RefreshTokenStore`), not the implementation:

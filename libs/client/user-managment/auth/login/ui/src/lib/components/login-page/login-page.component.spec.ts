@@ -20,7 +20,7 @@ describe('LoginPageComponent', () => {
         provideRouter([]),
         {
           provide: ENVIRONMENT_CONFIG,
-          useValue: { production: false, backendMock: false },
+          useValue: { production: false, backendMock: false, apiUrl: '/api' },
         },
       ],
     }).compileComponents();
