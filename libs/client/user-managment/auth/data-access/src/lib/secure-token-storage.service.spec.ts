@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Capacitor } from '@capacitor/core';
 import { SecureStoragePlugin } from 'capacitor-secure-storage-plugin';
-import { REFRESH_TOKEN_STORE, RefreshTokenStore } from './refresh-token-store';
 import {
   SecureStorageError,
   SecureStorageUnavailableError,
@@ -23,7 +22,7 @@ const missingKey = () => new Error('Item with given key does not exist');
 describe('SecureTokenStorageService', () => {
   /** What the fake native plugin holds. */
   let stored: Map<string, string>;
-  let store: RefreshTokenStore;
+  let store: SecureTokenStorageService;
   let getPlatform: jest.SpyInstance;
 
   beforeEach(() => {
@@ -47,14 +46,10 @@ describe('SecureTokenStorageService', () => {
       .mockReset()
       .mockImplementation(async () => ({ value: [...stored.keys()] }));
 
-    store = TestBed.inject(REFRESH_TOKEN_STORE);
+    store = TestBed.inject(SecureTokenStorageService);
   });
 
   afterEach(() => jest.restoreAllMocks());
-
-  it('is the default refresh token store', () => {
-    expect(store).toBe(TestBed.inject(SecureTokenStorageService));
-  });
 
   describe.each(['ios', 'android'])('on %s', (platform) => {
     beforeEach(() => getPlatform.mockReturnValue(platform));

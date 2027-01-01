@@ -13,7 +13,7 @@ import {
  * Bodies are built field by field because the API answers `400` to unknown
  * properties, and callers may pass a whole form value.
  */
-@Injectable()
+@Injectable({ providedIn: 'root' })
 export class AuthHttpService {
   private readonly _http = inject(HttpClient);
   private readonly _authUrl = `${inject(ENVIRONMENT_CONFIG).apiUrl}/auth`;

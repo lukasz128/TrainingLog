@@ -1,7 +1,10 @@
-export * from './auth-facade.service';
+export type { AuthActionState } from './auth-action-state';
 export * from './auth-http.service';
+export * from './auth-store';
+export * from './auth.errors';
 export * from './auth.interceptor';
 export * from './auth.types';
+export * from './in-memory-refresh-token-store';
 export * from './refresh-token-store';
 export * from './secure-storage.error';
 export * from './secure-token-storage.service';
