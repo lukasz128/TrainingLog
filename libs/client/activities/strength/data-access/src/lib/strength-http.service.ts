@@ -1,5 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import { ENVIRONMENT_CONFIG } from 'common';
 import { Observable } from 'rxjs';
 import {
   StrengthActivity,
@@ -18,18 +19,19 @@ export interface StrengthHttp {
 @Injectable()
 export class StrengthHttpService implements StrengthHttp {
   private readonly http = inject(HttpClient);
+  private readonly strengthUrl = `${inject(ENVIRONMENT_CONFIG).apiUrl}/activities/strength`;
 
   getActivities$(): Observable<StrengthActivity[]> {
-    return this.http.get<StrengthActivity[]>('/api/activities/strength');
+    return this.http.get<StrengthActivity[]>(this.strengthUrl);
   }
 
   getActiveActivity$(): Observable<StrengthActivity> {
-    return this.http.get<StrengthActivity>('/api/activities/strength/active');
+    return this.http.get<StrengthActivity>(`${this.strengthUrl}/active`);
   }
 
   getExerciseDictionary$(): Observable<StrengthExerciseDictionaryItem[]> {
     return this.http.get<StrengthExerciseDictionaryItem[]>(
-      '/api/activities/strength/exercises',
+      `${this.strengthUrl}/exercises`,
     );
   }
 
@@ -38,7 +40,7 @@ export class StrengthHttpService implements StrengthHttp {
     sets: StrengthSet[],
   ): Observable<StrengthSet[]> {
     return this.http.put<StrengthSet[]>(
-      `/api/activities/strength/exercises/${exerciseId}/sets`,
+      `${this.strengthUrl}/exercises/${exerciseId}/sets`,
       sets,
     );
   }
@@ -49,7 +51,7 @@ export class StrengthHttpService implements StrengthHttp {
     }
 
     return globalThis.navigator.sendBeacon(
-      `/api/activities/strength/exercises/${exerciseId}/sets`,
+      `${this.strengthUrl}/exercises/${exerciseId}/sets`,
       new Blob([JSON.stringify(sets)], { type: 'application/json' }),
     );
   }

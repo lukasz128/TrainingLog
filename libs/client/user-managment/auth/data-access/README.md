@@ -87,6 +87,23 @@ this._authStore.refresh$.pipe(first(({ status }) => status !== 'pending'));
 
 `restoreSession()` runs a refresh if nothing is known about the session yet. `initialized` tells when it is done, and `status` the outcome. `offline` means that the stored session could not be checked: call `refresh()` to try again.
 
+### Interceptor
+
+`authInterceptor` is registered in `app.config.ts`. It sends the access token to the origin of `apiUrl` and nowhere else, so build API URLs from `ENVIRONMENT_CONFIG`: in the production build a relative `/api/...` goes to another origin. `/auth/login`, `/auth/register`, `/auth/refresh` and `/auth/logout` are left alone; `/auth/me` is treated like any other request.
+
+After a `401` the interceptor refreshes the session and repeats the request once. Requests that fail together share one refresh. If another request has already refreshed the session, the current token is used without a new refresh. Other errors, such as `403`, `500` or a network error, are passed on as they are.
+
+| Refresh                         | The caller gets              | Also                                    |
+| ------------------------------- | ---------------------------- | --------------------------------------- |
+| succeeds                        | the result of the second try |                                         |
+| fails: `InvalidSessionError`    | the original `401`           | The session is cleared; goes to `/auth` |
+| fails: any other error          | the error of the refresh     | No navigation                           |
+| is dropped by a logout or login | the original `401`           | The request isn't repeated              |
+
+A request is never repeated in the name of another user: if the user has changed since it was sent, the caller gets the original `401`. A request sent without a user can be repeated, for example when a stored session is restored.
+
+`navigator.sendBeacon` bypasses the interceptor and can't send the token.
+
 ### Mocking
 
 To mock the store in a spec, provide only the members that are used:
